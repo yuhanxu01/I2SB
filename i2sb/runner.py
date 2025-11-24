@@ -84,7 +84,18 @@ class Runner(object):
         log.info(f"[Diffusion] Built I2SB diffusion: steps={len(betas)}!")
 
         noise_levels = torch.linspace(opt.t0, opt.T, opt.interval, device=opt.device) * opt.interval
-        self.net = Image256Net(log, noise_levels=noise_levels, use_fp16=opt.use_fp16, cond=opt.cond_x1)
+
+        # Determine channel configuration
+        in_channels = None
+        out_channels = None
+        if opt.corrupt == "mri":
+            mri_repr = getattr(opt, 'mri_representation', 'magnitude')
+            nc = 2 if mri_repr == 'real_imag' else 1
+            in_channels = nc * 2 if opt.cond_x1 else nc  # cond_x1 concatenates input
+            out_channels = nc
+
+        self.net = Image256Net(log, noise_levels=noise_levels, use_fp16=opt.use_fp16, cond=opt.cond_x1,
+                               in_channels=in_channels, out_channels=out_channels)
         self.ema = ExponentialMovingAverage(self.net.parameters(), decay=opt.ema)
 
         if opt.load:
@@ -114,6 +125,10 @@ class Runner(object):
 
     def sample_batch(self, opt, loader, corrupt_method):
         if opt.corrupt == "mixture":
+            clean_img, corrupt_img, y = next(loader)
+            mask = None
+        elif opt.corrupt == "mri":
+            # MRI dataset returns (target, source, label)
             clean_img, corrupt_img, y = next(loader)
             mask = None
         elif "inpaint" in opt.corrupt:

@@ -36,7 +36,11 @@ def build_corruption(opt, log, corrupt_type=None):
         method = build_blur(opt, log, kernel)
 
     elif 'mixture' in corrupt_type:
-        method = None #
+        method = None
+
+    elif 'mri' in corrupt_type:
+        method = None  # MRI uses pre-paired data, no corruption method needed
+
     else:
         raise RuntimeWarning(f"Unknown corruption: {corrupt_type}!")
 

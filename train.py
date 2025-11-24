@@ -24,6 +24,7 @@ from logger import Logger
 from distributed_util import init_processes
 from corruption import build_corruption
 from dataset import imagenet
+from dataset import mri
 from i2sb import Runner, download_ckpt
 
 import colored_traceback.always
@@ -78,6 +79,16 @@ def create_training_options():
     parser.add_argument("--l2-norm",        type=float, default=0.0)
     parser.add_argument("--ema",            type=float, default=0.99)
 
+    # --------------- MRI specific ---------------
+    parser.add_argument("--mri-representation", type=str, default="magnitude",
+                        choices=["magnitude", "real_imag"],
+                        help="MRI data representation: magnitude (1ch) or real_imag (2ch)")
+    parser.add_argument("--mri-normalize-method", type=str, default="per_slice",
+                        choices=["per_slice", "per_case", "percentile_95", "none"],
+                        help="MRI normalization method")
+    parser.add_argument("--mri-slice-prefix", type=str, default="slices_",
+                        help="Prefix for slice keys in HDF5 files")
+
     # --------------- path and logging ---------------
     parser.add_argument("--dataset-dir",    type=Path,  default="/dataset",  help="path to LMDB dataset")
     parser.add_argument("--log-dir",        type=Path,  default=".log",      help="path to log std outputs and writer data")
@@ -126,15 +137,19 @@ def main(opt):
     if opt.seed is not None:
         set_seed(opt.seed + opt.global_rank)
 
-    # build imagenet dataset
-    train_dataset = imagenet.build_lmdb_dataset(opt, log, train=True)
-    val_dataset   = imagenet.build_lmdb_dataset(opt, log, train=False)
-    # note: images should be normalized to [-1,1] for corruption methods to work properly
+    # build dataset
+    if opt.corrupt == "mri":
+        train_dataset = mri.build_mri_dataset(opt, log, train=True)
+        val_dataset = mri.build_mri_dataset(opt, log, train=False)
+    else:
+        train_dataset = imagenet.build_lmdb_dataset(opt, log, train=True)
+        val_dataset   = imagenet.build_lmdb_dataset(opt, log, train=False)
+        # note: images should be normalized to [-1,1] for corruption methods to work properly
 
-    if opt.corrupt == "mixture":
-        import corruption.mixture as mix
-        train_dataset = mix.MixtureCorruptDatasetTrain(opt, train_dataset)
-        val_dataset = mix.MixtureCorruptDatasetVal(opt, val_dataset)
+        if opt.corrupt == "mixture":
+            import corruption.mixture as mix
+            train_dataset = mix.MixtureCorruptDatasetTrain(opt, train_dataset)
+            val_dataset = mix.MixtureCorruptDatasetVal(opt, val_dataset)
 
     # build corruption method
     corrupt_method = build_corruption(opt, log)

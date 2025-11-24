@@ -26,6 +26,7 @@ import distributed_util as dist_util
 from i2sb import Runner, download_ckpt
 from corruption import build_corruption
 from dataset import imagenet
+from dataset import mri
 from i2sb import ckpt_util
 
 import colored_traceback.always
@@ -82,7 +83,9 @@ def build_partition(opt, full_dataset, log):
     return subset
 
 def build_val_dataset(opt, log, corrupt_type):
-    if "sr4x" in corrupt_type:
+    if corrupt_type == "mri":
+        val_dataset = mri.build_mri_dataset(opt, log, train=False)
+    elif "sr4x" in corrupt_type:
         val_dataset = imagenet.build_lmdb_dataset(opt, log, train=False) # full 50k val
     elif "inpaint" in corrupt_type:
         mask = corrupt_type.split("-")[1]
@@ -110,7 +113,7 @@ def get_recon_imgs_fn(opt, nfe):
     )
     return recon_imgs_fn
 
-def compute_batch(ckpt_opt, corrupt_type, corrupt_method, out):
+def compute_batch(ckpt_opt, corrupt_type, corrupt_method, out, device):
     if "inpaint" in corrupt_type:
         clean_img, y, mask = out
         corrupt_img = clean_img * (1. - mask) + mask
@@ -118,11 +121,17 @@ def compute_batch(ckpt_opt, corrupt_type, corrupt_method, out):
     elif corrupt_type == "mixture":
         clean_img, corrupt_img, y = out
         mask = None
+        x1 = corrupt_img.to(device)
+    elif corrupt_type == "mri":
+        # MRI dataset returns (target, source, label)
+        clean_img, corrupt_img, y = out
+        mask = None
+        x1 = corrupt_img.to(device)
     else:
         clean_img, y = out
         mask = None
-        corrupt_img = corrupt_method(clean_img.to(opt.device))
-        x1 = corrupt_img.to(opt.device)
+        corrupt_img = corrupt_method(clean_img.to(device))
+        x1 = corrupt_img.to(device)
 
     cond = x1.detach() if ckpt_opt.cond_x1 else None
     if ckpt_opt.add_x1_noise: # only for decolor
@@ -170,7 +179,7 @@ def main(opt):
     num = 0
     for loader_itr, out in enumerate(val_loader):
 
-        corrupt_img, x1, mask, cond, y = compute_batch(ckpt_opt, corrupt_type, corrupt_method, out)
+        corrupt_img, x1, mask, cond, y = compute_batch(ckpt_opt, corrupt_type, corrupt_method, out, opt.device)
 
         xs, _ = runner.ddpm_sampling(
             ckpt_opt, x1, mask=mask, cond=cond, clip_denoise=opt.clip_denoise, nfe=nfe, verbose=opt.n_gpu_per_node==1

@@ -152,6 +152,7 @@ def create_model(
     use_fp16=False,
     use_new_attention_order=False,
     in_channels=3,
+    out_channels=None,
     **kwargs,
 ):
     if channel_mult == "":
@@ -172,11 +173,14 @@ def create_model(
     for res in attention_resolutions.split(","):
         attention_ds.append(image_size // int(res))
 
+    if out_channels is None:
+        out_channels = 3 if not learn_sigma else 6
+
     return UNetModel(
         image_size=image_size,
         in_channels=in_channels,
         model_channels=num_channels,
-        out_channels=(3 if not learn_sigma else 6),
+        out_channels=out_channels,
         num_res_blocks=num_res_blocks,
         attention_resolutions=tuple(attention_ds),
         dropout=dropout,
